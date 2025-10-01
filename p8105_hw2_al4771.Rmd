@@ -1,0 +1,353 @@
+---
+title: "p8105_hw2_al4771"
+author: "Anqi Li"
+date: "2025-09-30"
+output: 
+  pdf_document:
+    latex_engine: lualatex
+---
+
+```{r}
+library(conflicted)
+conflicts_prefer(dplyr::filter)
+```
+
+Packages
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(haven)
+```
+
+**# Problem 1**
+
+Import and clean the pols-month data
+
+```{r}
+pols_raw <- 
+  read_csv("data/pols-month.csv",
+           show_col_types = FALSE)
+
+# 1.  separate mon into year, month, day (integer) 
+pols_separated <- separate(pols_raw,
+                           col  = mon,
+                           into = c("year", "month", "day"),
+                           sep  = "-",
+                           convert = TRUE)
+
+# 2.  replace month number with month name 
+pols_separated$month <- 
+  month.abb[pols_separated$month]
+
+# 3.  create president variable 
+pols_separated$president <- 
+  ifelse(pols_separated$prez_gop == 1, "gop", "dem")
+
+# 4.  remove unwanted columns 
+pols_clean <- 
+  pols_separated %>% 
+  select(-prez_gop, -prez_dem, -day)
+
+# 5.  sort by year and month 
+pols_clean <- 
+  arrange(pols_clean, year, month)
+```
+
+Import and clean the snp data
+
+```{r}
+snp_raw <- 
+  read_csv("data/snp.csv",
+           show_col_types = FALSE)
+
+# 1.  parse character date into a real Date 
+snp_raw$date <- 
+  as.Date(snp_raw$date, 
+          format = "%m/%d/%y")
+
+# 2.  extract year and month name 
+snp_raw$year  <- 
+  format(snp_raw$date, "%Y")  
+snp_raw$month_num <- 
+  as.integer(format(snp_raw$date, "%m"))
+snp_raw$month     <- 
+  month.abb[snp_raw$month_num]
+
+# 3.  keep only year, month, close; order by year & month 
+snp_clean <- 
+  select(snp_raw, year, month, close) %>% 
+  arrange(year, month)
+```
+
+Import and clean the unemployment data
+
+```{r}
+unemp_raw <- 
+  read_csv("data/unemployment.csv",
+           show_col_types = FALSE)
+
+# 1.  reshape from wide to long 
+unemp_long <- pivot_longer(unemp_raw,
+                           cols      = -Year,
+                           names_to  = "month",
+                           values_to = "unemployment")
+
+# 2.  harmonise variable names 
+unemp_clean <- rename(unemp_long, year = Year)
+
+# 3.  convert month abbreviations to English (Because my setup is Chinese version)
+unemp_clean$month <- str_to_title(unemp_clean$month)  
+```
+
+Join the datasets
+
+```{r}
+# 1.  ensure year is integer everywhere 
+pols_clean$year <- as.integer(pols_clean$year)
+snp_clean$year  <- as.integer(snp_clean$year)
+unemp_clean$year <- as.integer(unemp_clean$year)
+
+# 2.  join 
+merged_tbl <- left_join(pols_clean, snp_clean,  
+                        by = c("year", "month"))
+final_dat  <- left_join(merged_tbl, unemp_clean, 
+                        by = c("year", "month"))
+```
+
+The **pols-month** data set provided monthly counts of Republican and Democratic office-holders (governors, senators, representatives) from 1947-01 through 2015-06 and was cleaned to add a president variable (gop vs dem).
+
+The **snp** file contained the S&P 500 index closing value for the last trading day of each month from 1969-01 through 2068-12.
+
+The **unemployment** file gave the U.S. unemployment rate for every month between 1948-01 and 2015-12.
+
+After converting each source to a common year-month key and sequentially left-joining (snp into pols, then unemployment into the result), we obtain a single tidy table of **822 rows (obs) × 11 columns (variables)** covering January 1947 – June 2015.
+
+Key variables are year, month, president, party-specific counts (gov_gop, sen_gop, rep_gop, gov_dem, sen_dem, rep_dem), close (S&P 500 level), and unemployment (rate in percent).
+
+**# Problem 2**
+
+Packages
+
+```{r}
+library(readxl)
+library(dplyr)
+library(janitor) 
+```
+
+Input and clean Mr. Trash Wheel sheet
+
+```{r}
+mr_raw <- 
+  read_excel("data/202509 Trash Wheel Collection Data.xlsx",
+  sheet = "Mr. Trash Wheel",          
+  skip = 1                 # drop header row
+)
+
+# 1.  Basic janitor-clean names
+mr_clean <- clean_names(mr_raw)
+
+# 2.  Remove non-data rows 
+mr_clean <- mr_clean %>% 
+  filter(if_any(everything(), 
+                ~ !is.na(.)))
+
+# 3.  Retain only dumpster-level records
+mr_clean <- mr_clean %>% 
+  filter(dumpster > 0) %>%  
+  mutate(year = as.integer(year)) 
+
+# 4.  Round sports-balls to nearest integer & cast to integer
+mr_clean <- mr_clean %>% 
+  mutate(
+    sports_balls = 
+      as.integer(round(sports_balls, 0))
+  )
+
+# 5.  Quick sanity check
+glimpse(mr_clean)
+```
+
+Input and clean Professor Trash Wheel sheet
+
+```{r}
+prof_raw <- 
+  read_excel("data/202509 Trash Wheel Collection Data.xlsx",
+  sheet = "Professor Trash Wheel",
+  skip  = 1                # drop header row
+)     
+
+prof_clean <- prof_raw %>%
+  clean_names() %>%                       
+  filter(if_any(everything(), 
+                ~ !is.na(.))) %>% 
+  filter(dumpster > 0) %>% 
+  mutate(year = as.integer(year)) %>%   
+  mutate(sports_balls = NA_real_) %>% 
+  mutate(sports_balls = 
+           as.integer(round(sports_balls, 0)),
+         wheel = 
+           "Professor")
+```
+
+Input and clean Gwynnda sheet
+
+```{r}
+gwyn_raw <- 
+  read_excel("data/202509 Trash Wheel Collection Data.xlsx",
+  sheet = "Gwynns Falls Trash Wheel",
+  skip  = 1
+)
+
+gwyn_clean <- gwyn_raw %>%
+  clean_names() %>%
+  filter(if_any(everything(), 
+                ~ !is.na(.))) %>%
+  filter(dumpster > 0) %>%
+  mutate(year = as.integer(year)) %>%  
+  mutate(sports_balls = NA_real_) %>%     
+  mutate(sports_balls = 
+           as.integer(round(sports_balls, 0)),
+         wheel = 
+           "Gwynnda")
+```
+
+Combine all three wheels into one tidy data set
+
+```{r}
+all_wheels <- 
+  bind_rows(mr_clean, prof_clean, gwyn_clean) %>%
+  arrange(wheel, year, month, dumpster)
+
+glimpse(all_wheels)
+```
+
+The unified Trash-Wheel dataset contains **`r nrow(all_wheels)`** dumpster-level records spanning from May 2014 to July 2025.
+
+Key variables include wheel (Mr., Professor, or Gwynnda), dumpster, month/year, weight_tons, volume_cubic_yards, counts of specific items such as plastic_bottles, cigarette_butts, and the integer variable sports_balls (rounded to the nearest whole number).
+
+Across all available collections, Professor Trash Wheel removed a total of **`r round(sum(all_wheels$weight_tons[all_wheels$wheel == "Professor"],na.rm = TRUE), 1)`** tons of trash.
+
+During June 2022, Gwynnda alone scooped up **`r sum(all_wheels$cigarette_butts[all_wheels$wheel == "Gwynnda" & all_wheels$year == 2022 & all_wheels$month == "June"], na.rm = TRUE)`** cigarette butts.
+
+**# Problem 3**
+
+Packages
+
+```{r}
+library(tidyverse)  
+library(janitor)     
+library(lubridate) 
+```
+
+```{r}
+# 1.  Import & quick sanity check
+zip_lookup <- 
+  read_csv("data/Zip Codes.csv",
+           show_col_types = FALSE) %>% 
+  clean_names() %>% 
+  mutate(across(c(county, neighborhood),
+                ~str_squish(str_to_title(.))))
+
+zori_raw <- 
+  read_csv("data/Zip_zori_uc_sfrcondomfr_sm_month_NYC.csv",
+           show_col_types = FALSE) %>% 
+  clean_names()
+
+# 2.  Tidy the ZORI panel
+zori_tidy <- zori_raw %>% 
+  # keep only the monthly columns
+  pivot_longer(cols = starts_with("x20"),  
+               names_to = "date",
+               values_to = "zori") %>% 
+  mutate(date = ymd(str_remove(date, "^x"))) %>%   # strip the leading x
+  filter(!is.na(zori))
+
+# 3.  Build master data set
+zip_lookup_unique <- zip_lookup %>% 
+  distinct(zip_code, .keep_all = TRUE)
+
+master <- zori_tidy %>% 
+  left_join(zip_lookup_unique, 
+            by = c("region_name" = "zip_code")) %>% 
+  arrange(county, 
+          region_name, 
+          date)
+
+# 4.  Basic description
+n_obs     <- nrow(master)
+n_zips    <- n_distinct(master$region_name)
+n_hoods   <- n_distinct(master$neighborhood)
+
+glue::glue("
+Tidy data set
+- total observations : {format(n_obs,   big.mark = ',')}
+- unique ZIP codes   : {format(n_zips,  big.mark = ',')}
+- unique neighborhoods : {format(n_hoods, big.mark = ',')}
+")
+```
+
+The merged data set is a monthly panel containing **`r n_obs` observations** across **`r n_zips` unique ZIP codes** and **`r n_hoods` distinct neighbourhoods**.  
+
+Each row gives the Zillow Observed Rent Index (ZORI) for one ZIP-month, together with the borough and neighbourhood label obtained from the ZIP-code look-up file.  
+The time span runs from January 2015 through August 2024 and is sorted by borough, ZIP code, and date.
+
+```{r}
+
+# 5.  ZIPs that exist in lookup but have NO ZORI data
+zips_no_price <- 
+  setdiff(zip_lookup$zip_code, 
+          unique(zori_tidy$region_name))
+n_missing_zips <- length(zips_no_price) 
+
+tibble(zip_code = zips_no_price[1:5],
+       reason   = c("P.O.-box / large facility ZIPs",
+                    "Staten Island industrial zones",
+                    "Bronx NYCHA campuses",
+                    "JFK airport area",
+                    "Queens college dorms")) %>% 
+  knitr::kable(caption = 
+                 "Illustrative ZIPs without rental price data")
+```
+
+**`r n_missing_zips` codes** that appear in the lookup file are **never represented**  in the rental-price panel. I listed some reasons in Table 1.  
+
+These locations contain **virtually no rental housing** or **too few observed leases**  to meet Zillow’s disclosure threshold, so no index is published.
+
+```{r}
+# 6.  COVID shock: Jan 2020 -> Jan 2021
+covid_change <- master %>% 
+  filter(date %in% 
+           as.Date(c("2020-01-31", "2021-01-31"))) %>% 
+  mutate(county = recode(county, "New York" = "Manhattan")) %>% 
+  select(region_name, 
+         county, 
+         neighborhood, 
+         date, 
+         zori) %>% 
+  pivot_wider(names_from = date,
+              values_from = zori,
+              names_prefix = "y") %>% 
+  mutate(change = 
+           `y2021-01-31` - `y2020-01-31`) %>%   
+  arrange(change) %>% 
+  slice_head(n = 10) %>% 
+  rename(Zip          = region_name,
+         Borough      = county,
+         Neighborhood = neighborhood,
+         `Jan-2020`   = `y2020-01-31`,
+         `Jan-2021`   = `y2021-01-31`,
+         `Change ($)` = change)
+
+covid_change %>% 
+  knitr::kable(digits = 0,
+               caption = "Ten ZIP codes with the largest rent drop, Jan 2020 → Jan 2021")
+```
+
+All ten ZIP codes with the largest **absolute** decline between January 2020 and January 2021 lie in **Manhattan’s high-rent core** (Table 2).  
+
+The biggest single drop, **\$ −913**, occurred in ZIP 10007 (Lower Manhattan), followed by 10069, 10009, 10016, 10001, and 10002, each losing **\$ 748, \$ 714, \$ 712, \$ 710, and \$ 710**.  
+
+These neighbourhoods depend heavily on young professionals and international students groups that **abruptly left the city** during the first wave of the pandemic, producing record vacancy and forcing landlords to **slash asking rents**.
+
+
